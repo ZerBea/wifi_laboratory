@@ -913,7 +913,6 @@ static u8 *mcl;
 holdfrequencyflag = true;
 if(memcmp(macfrx->addr2, macfrx->addr3, ETH_ALEN) == 0) mcl = macfrx->addr1;
 else mcl = macfrx->addr2;
-
 for(i = 0; i < BSSIDL_MAX - 1; i++)
 	{
 	if((bssidl + i)->sec == 0) break;
@@ -937,7 +936,6 @@ static u8 *mcl;
 holdfrequencyflag = true;
 if(memcmp(macfrx->addr2, macfrx->addr3, ETH_ALEN) == 0) mcl = macfrx->addr1;
 else mcl = macfrx->addr2;
-
 for(i = 0; i < BSSIDL_MAX - 1; i++)
 	{
 	if((bssidl + i)->sec == 0) break;
@@ -1002,7 +1000,6 @@ else if((macfrx->to_ds == 0) && (macfrx->from_ds == 1))
 	mcl = macfrx->addr1;
 	}
 else return;
-
 for(i = 0; i < BSSIDL_MAX - 1; i++)
 	{
 	if((bssidl + i)->sec == 0) break;
@@ -1162,9 +1159,11 @@ static inline __attribute__((always_inline)) void process80211action(void)
 static size_t i;
 static ieee80211_action_t *action;
 
-action = (ieee80211_action_t*)payloadptr;
-if(payloadlen < (IEEE80211_ACTION_SIZE + IEEE80211_IETAG_SIZE)) return;
-if((action->category == RADIO_MEASUREMENT) && (action->code == NEIGHBOR_REPORT_REQUEST)) writeepb();
+if(payloadlen >= (IEEE80211_ACTION_SIZE + IEEE80211_IETAG_SIZE))
+	{
+	action = (ieee80211_action_t*)payloadptr;
+	if((action->category == RADIO_MEASUREMENT) && (action->code == NEIGHBOR_REPORT_REQUEST)) writeepb();
+	}
 for(i = 0; i < BSSIDL_MAX - 1; i++)
 	{
 	if((bssidl + i)->sec == 0) return;
@@ -1365,6 +1364,7 @@ static size_t i;
 static ieee80211_proberequest_t *proberequest;
 static ieee80211_ietag_t * essidtag;
 
+if(payloadlen < (IEEE80211_PROBEREQUEST_SIZE + IEEE80211_IETAG_SIZE)) return;
 proberequest = (ieee80211_proberequest_t*)payloadptr;
 essidtag = (ieee80211_ietag_t*)proberequest->ie;
 if((essidtag->id != TAG_SSID) || (essidtag->len == 0) || (essidtag->len > ESSID_MAX) || (essidtag->ie[0] == 0))
