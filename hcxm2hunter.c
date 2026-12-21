@@ -1160,7 +1160,11 @@ return;
 static inline __attribute__((always_inline)) void process80211action(void)
 {
 static size_t i;
+static ieee80211_action_t *action;
 
+action = (ieee80211_action_t*)payloadptr;
+if(payloadlen < (IEEE80211_ACTION_SIZE + IEEE80211_IETAG_SIZE)) return;
+if((action->category == RADIO_MEASUREMENT) && (action->code == NEIGHBOR_REPORT_REQUEST)) writeepb();
 for(i = 0; i < BSSIDL_MAX - 1; i++)
 	{
 	if((bssidl + i)->sec == 0) return;
@@ -1232,10 +1236,11 @@ static ieee80211_reassoc_req_t *reassociationrequest;
 static u16 reassociationrequestlen;
 static u8 akdv;
 
+if(payloadlen < (IEEE80211_REASSOCIATIONREQUEST_SIZE + IEEE80211_IETAG_SIZE)) return;
+reassociationrequestlen = payloadlen - IEEE80211_REASSOCIATIONREQUEST_SIZE;
 holdfrequencyflag = true;
 if((seqreassociation == macfrx->sequence) && (macfrx->retry == 1)) return;
 seqreassociation = macfrx->sequence;
-if((reassociationrequestlen = payloadlen - IEEE80211_REASSOCIATIONREQUEST_SIZE) < IEEE80211_IETAG_SIZE) return;
 writeepb();
 if((deauthflag == true) && (memcmp(macfrx->addr3, macaprg, 3) != 0)) return;
 reassociationrequest = (ieee80211_reassoc_req_t*)payloadptr;
@@ -1267,10 +1272,11 @@ static ieee80211_assoc_req_t *associationrequest;
 static u16 associationrequestlen;
 static u8 akdv;
 
+if(payloadlen < (IEEE80211_ASSOCIATIONREQUEST_SIZE + IEEE80211_IETAG_SIZE)) return;
+associationrequestlen = payloadlen - IEEE80211_ASSOCIATIONREQUEST_SIZE;
 holdfrequencyflag = true;
 if((seqassociation == macfrx->sequence) && (macfrx->retry == 1)) return;
 seqassociation = macfrx->sequence;
-if((associationrequestlen = payloadlen - IEEE80211_ASSOCIATIONREQUEST_SIZE) < IEEE80211_IETAG_SIZE) return;
 writeepb();
 if((deauthflag == true) && (memcmp(macfrx->addr3, macaprg, 3) != 0)) return;
 associationrequest = (ieee80211_assoc_req_t*)payloadptr;
@@ -1358,9 +1364,7 @@ static inline __attribute__((always_inline)) void process80211proberequest(void)
 static size_t i;
 static ieee80211_proberequest_t *proberequest;
 static ieee80211_ietag_t * essidtag;
-static u16 proberequestlen;
 
-if((proberequestlen = payloadlen - IEEE80211_PROBEREQUEST_SIZE) < IEEE80211_IETAG_SIZE) return;
 proberequest = (ieee80211_proberequest_t*)payloadptr;
 essidtag = (ieee80211_ietag_t*)proberequest->ie;
 if((essidtag->id != TAG_SSID) || (essidtag->len == 0) || (essidtag->len > ESSID_MAX) || (essidtag->ie[0] == 0))
@@ -1411,7 +1415,8 @@ static ieee80211_beacon_proberesponse_t *beacon;
 static ieee80211_ietag_t * essidtag;
 static u16 beaconlen;
 
-if((beaconlen = payloadlen - IEEE80211_BEACON_SIZE) < IEEE80211_IETAG_SIZE) return;
+if(payloadlen < (IEEE80211_BEACON_SIZE + IEEE80211_IETAG_SIZE)) return;
+beaconlen = payloadlen - IEEE80211_BEACON_SIZE;
 beacon = (ieee80211_beacon_proberesponse_t*)payloadptr;
 essidtag = (ieee80211_ietag_t*)beacon->ie;
 if((essidtag->id != TAG_SSID) || (essidtag->len > ESSID_MAX)) return;
@@ -1503,9 +1508,10 @@ if(__hcx16le(rth->it_len) > packetlen)
 	errorcount += 1;
 	return;
 	}
+if(packetlen < __hcx16le(rth->it_len)) return;
 ieee82011ptr = packetptr + __hcx16le(rth->it_len);
 ieee82011len = packetlen - __hcx16le(rth->it_len);
-if(ieee82011len <= MAC_SIZE_RTS) return;
+if(ieee82011len < MAC_SIZE_NORM) return;
 macfrx = (ieee80211_mac_t*)ieee82011ptr;
 if((macfrx->from_ds == 1) && (macfrx->to_ds == 1)) return;
 payloadptr = ieee82011ptr + MAC_SIZE_NORM;
@@ -1529,6 +1535,7 @@ else if(macfrx->type == IEEE80211_FTYPE_DATA)
 	{
 	if((macfrx->subtype & IEEE80211_STYPE_QOS_DATA) == IEEE80211_STYPE_QOS_DATA)
 		{
+		if(payloadlen < IEEE80211_QOS_SIZE) return;
 		payloadptr += IEEE80211_QOS_SIZE;
 		payloadlen -= IEEE80211_QOS_SIZE;
 		}
