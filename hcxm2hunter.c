@@ -107,7 +107,7 @@ static u16 seqcounter9 = 0; /* associationrequest */
 static u16 seqassociation = 0;
 static u16 seqreassociation = 0;
 static u16 seqauthentication = 0;
-
+static u16 seqaction = 0;
 static ssize_t packetlen = 0;
 static rth_t *rth = NULL;
 static u8 *packetptr = NULL;
@@ -159,7 +159,6 @@ static enhanced_packet_block_t *epbhdr = NULL;
 static bool holdfrequencyflag = false;
 static bool rdsflag = false;
 
-static const u8 rogue1[] = { "rogue1" };
 static const u8 regdbin[] = { "DE" };
 
 static const u32 frequencies[] =
@@ -184,6 +183,7 @@ static struct tpacket_stats lStats = { 0 };
 static socklen_t lStatsLength = sizeof(lStats);
 
 static u8 macclrg[ETH_ALEN];
+static u8 macclsaerg[ETH_ALEN];
 static u8 macaprg[ETH_ALEN];
 
 static u8 anoncerg[32] = { 0 };
@@ -201,9 +201,7 @@ static interface_t interfaceakt = { 0 };
 static u8 nltxbuffer[NLTX_SIZE] = { 0 };
 static u8 nlrxbuffer[NLRX_SIZE] = { 0 };
 
-
 static u8 epb[SNAPLEN] = { 0 };
-
 /*===========================================================================*/
 static u16 addoption(u8 *posopt, u16 optioncode, u16 optionlen, char *option)
 {
@@ -297,7 +295,7 @@ idbhdr->block_type = IDBID;
 idbhdr->linktype = DLT_IEEE802_11_RADIO;
 idbhdr->reserved = 0;
 idbhdr->snaplen = SNAPLEN;
-idblen += addoption(idb + idblen, IF_NAME, 5, "wlan0");
+idblen += addoption(idb + idblen, IF_NAME, strlen(interfaceakt.ifnam), interfaceakt.ifnam);
 idblen += addoption(idb + idblen, IF_MACADDR, 6, (char*)interfaceakt.hwmac);
 tr[0] = TSRESOL_NSEC;
 idblen += addoption(idb + idblen, IF_TSRESOL, 1, tr);
@@ -457,6 +455,15 @@ APFMCL3(&tx_authenticationrequest, mc, ma);
 ADDSEQUENCENR(tx_authenticationrequest, seqcounter2);
 if(seqcounter2 > 4095) seqcounter2 = 9;
 if(write(fd_socket_tx, &tx_authenticationrequest, sizeof(tx_authenticationrequest)) != sizeof(tx_authenticationrequest)) errortxcount += 1;
+return;
+}
+/*---------------------------------------------------------------------------*/
+static inline __attribute__((always_inline)) void send_authenticationsaerequest(u8 *mc, u8 *ma)
+{
+APFMCL3(&tx_authenticationsaerequest, mc, ma);
+ADDSEQUENCENR(tx_authenticationsaerequest, seqcounter2);
+if(seqcounter2 > 4095) seqcounter2 = 9;
+if(write(fd_socket_tx, &tx_authenticationsaerequest, sizeof(tx_authenticationsaerequest)) != sizeof(tx_authenticationsaerequest)) errortxcount += 1;
 return;
 }
 /*---------------------------------------------------------------------------*/
@@ -1158,11 +1165,37 @@ static inline __attribute__((always_inline)) void process80211action(void)
 {
 static size_t i;
 static ieee80211_action_t *action;
+static ieee80211_ietag_t * essidtag;
 
-if(payloadlen >= (IEEE80211_ACTION_SIZE + IEEE80211_IETAG_SIZE))
+if((seqaction == macfrx->sequence) && (macfrx->retry == 1)) return;
+seqaction = macfrx->sequence;
+if(payloadlen > (IEEE80211_ACTION_SIZE + IEEE80211_IETAG_SIZE))
 	{
 	action = (ieee80211_action_t*)payloadptr;
-	if((action->category == RADIO_MEASUREMENT) && (action->code == NEIGHBOR_REPORT_REQUEST)) writeepb();
+	if((action->category == RADIO_MEASUREMENT) && (action->code == NEIGHBOR_REPORT_REQUEST))
+		{
+		essidtag = (ieee80211_ietag_t*)action->ie;
+		if((essidtag->id == TAG_SSID) && (essidtag->len > 0) && (essidtag->len < ESSID_MAX) && (essidtag->ie[0] != 0))
+			{
+			for(i = 0; i < ESSIDL_MAX - 1; i++)
+				{
+				if((essidl + i)->sec == 0) break;
+				if((essidl + i)->ed->len != essidtag->len) continue;
+				if(memcmp((essidl + i)->ed->essid, essidtag->ie, essidtag->len) != 0) continue;
+				(essidl + i)->sec = tsakt.tv_sec;
+				if(i > ESSIDL_SORT) qsort(essidl, i + 1, ESSIDL_SIZE, sort_essidl_by_sec);
+				return;
+				}
+			(essidl + i)->sec = tsakt.tv_sec;
+			memset((essidl + i)->ed, 0, ED_SIZE);
+			(essidl + i)->ed->secfirst = tsakt.tv_sec;
+			(essidl + i)->ed->len = essidtag->len;
+			memcpy((essidl + i)->ed->essid, essidtag->ie, essidtag->len);
+			qsort(essidl, i + 1, ESSIDL_SIZE, sort_essidl_by_sec);
+			writeepb();
+			return;
+			}
+		}
 	}
 for(i = 0; i < BSSIDL_MAX - 1; i++)
 	{
@@ -1310,7 +1343,7 @@ if((seqauthentication == macfrx->sequence) && (macfrx->retry == 1)) return;
 seqauthentication = macfrx->sequence;
 if(payloadlen < IEEE80211_AUTH_SIZE) return;
 auth = (ieee80211_auth_t*)payloadptr;
-
+if(auth->algorithm > OPEN_SYSTEM) writeepb();
 if(__hcx16le(auth->sequence) == 1)
 	{
 	if(auth->algorithm == OPEN_SYSTEM)
@@ -1318,6 +1351,7 @@ if(__hcx16le(auth->sequence) == 1)
 		if(deauthflag == false) send_authenticationresponse(macfrx->addr2, macfrx->addr3);
 		else if(memcmp(macfrx->addr3, macaprg, 3) == 0) send_authenticationresponse(macfrx->addr2, macfrx->addr3);
 		}
+	else writeepb();
 	for(i = 0; i < BSSIDL_MAX - 1; i++)
 		{
 		if((bssidl + i)->sec == 0) break;
@@ -1456,6 +1490,7 @@ for(i = 0; i < BSSIDL_MAX - 1; i++)
 						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL4) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
 						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL8) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
 						}
+
 					}
 				else if(((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)
 					{
@@ -1466,6 +1501,7 @@ for(i = 0; i < BSSIDL_MAX - 1; i++)
 					{
 					if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL5) send_authenticationrequest(macclrg, macfrx->addr3);
 					}
+//				if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL5) send_authenticationsaerequest(macclsaerg, macfrx->addr3);
 				}
 			(bssidl + i)->bd->seccount = tsakt.tv_sec;
 			}
@@ -2159,7 +2195,70 @@ while(1)
 return false;
 }
 /*---------------------------------------------------------------------------*/
-static bool nl_add_interface_rogue1(u32 wiphyadd)
+static inline bool nl_set_monitormode(bool amflag)
+{
+static ssize_t i;
+static ssize_t msglen;
+static struct nlmsghdr *nlh;
+static struct genlmsghdr *glh;
+static struct nlattr *nla;
+static struct nlmsgerr *nle;
+
+i = 0;
+nlh = (struct nlmsghdr*)nltxbuffer;
+nlh->nlmsg_type = nlfamily;
+nlh->nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+nlh->nlmsg_seq = nlseqcounter++;
+nlh->nlmsg_pid = pid;
+i += sizeof(struct nlmsghdr);
+glh = (struct genlmsghdr*)(nltxbuffer + i);
+glh->cmd = NL80211_CMD_SET_INTERFACE;
+glh->version = 1;
+glh->reserved = 0;
+i += sizeof(struct genlmsghdr);
+nla = (struct nlattr*)(nltxbuffer + i);
+nla->nla_len = 8;
+nla->nla_type = NL80211_ATTR_IFINDEX;
+*(u32*)nla_data(nla) = interfaceakt.ifindex;
+i += 8;
+nla = (struct nlattr*)(nltxbuffer + i);
+nla->nla_len = 8;
+nla->nla_type = NL80211_ATTR_IFTYPE;
+*(u32*)nla_data(nla) = NL80211_IFTYPE_MONITOR;
+i += 8;
+if(amflag == true)
+	{
+	nla = (struct nlattr*)(nltxbuffer + i);
+	nla->nla_len = 8;
+	nla->nla_type = NL80211_ATTR_MNTR_FLAGS;
+	nla = (struct nlattr*)nla_data(nla);
+	nla->nla_len = 4;
+	nla->nla_type = NL80211_MNTR_FLAG_ACTIVE;
+	i += 8;
+	}
+nlh->nlmsg_len = i;
+if((write(fd_socket_nl, nltxbuffer, i)) != i) return false;
+while(1)
+	{
+	msglen = read(fd_socket_nl, &nlrxbuffer, NLRX_SIZE);
+	if(msglen == -1) break;
+	if(msglen == 0) break;
+	for(nlh = (struct nlmsghdr*)nlrxbuffer; NLMSG_OK(nlh, (u32)msglen); nlh = NLMSG_NEXT(nlh, msglen))
+		{
+		if(nlh->nlmsg_type == NLMSG_DONE) return true;
+		if(nlh->nlmsg_type == NLMSG_ERROR)
+			{
+			nle = (struct nlmsgerr*)(nlrxbuffer + sizeof(struct nlmsghdr));
+			if(nle->error == 0) return true;
+			errorcount++;
+			return false;
+			}
+		}
+	}
+return false;
+}
+/*---------------------------------------------------------------------------*/
+static bool nl_add_interface(u32 wiphyadd, char *ifname)
 {
 static ssize_t i;
 static ssize_t msglen;
@@ -2187,10 +2286,10 @@ nla->nla_type = NL80211_ATTR_WIPHY;
 *(u32*)nla_data(nla) = wiphyadd;
 i += 8;
 nla = (struct nlattr*)(nltxbuffer + i);
-nla->nla_len = 11;
+nla->nla_len = 5 + strlen(ifname);
 nla->nla_type = NL80211_ATTR_IFNAME;
-memcpy(nla_data(nla), rogue1, sizeof(rogue1));
-i += 12;
+memcpy(nla_data(nla), ifname, strlen(ifname));
+i += 6 + strlen(ifname);
 nla = (struct nlattr*)(nltxbuffer + i);
 nla->nla_len = 8;
 nla->nla_type = NL80211_ATTR_IFTYPE;
@@ -2559,7 +2658,7 @@ static void *rta_data(const struct rtattr *rta)
 return (u8*)rta +4;
 }
 /*---------------------------------------------------------------------------*/
-static bool rt_set_interface_up(void)
+static bool rt_set_interface_updown(u32 condition)
 {
 static ssize_t i;
 static ssize_t msglen;
@@ -2579,7 +2678,7 @@ ifih = (struct ifinfomsg*)(nltxbuffer + i);
 ifih->ifi_family = 0;
 ifih->ifi_type = 0;
 ifih->ifi_index = interfaceakt.ifindex;
-ifih->ifi_flags = IFF_UP;
+ifih->ifi_flags = condition;
 ifih->ifi_change = 1;
 i += sizeof(struct ifinfomsg);
 nlh->nlmsg_len = i;
@@ -2653,7 +2752,7 @@ while(1)
 return false;
 }
 /*---------------------------------------------------------------------------*/
-static bool rt_get_interface_rogue1(interface_t *interfacelist)
+static bool rt_get_interface(interface_t *interfacelist, char *ifname)
 {
 static ssize_t i;
 static ssize_t msglen;
@@ -2684,10 +2783,10 @@ rta->rta_type = IFLA_EXT_MASK;
 rta->rta_len = 8;
 i += 8;
 rta = (struct rtattr*)(nltxbuffer + i);
-rta->rta_len = 11;
+rta->rta_len = 6 + strlen(ifname);
 rta->rta_type = IFLA_IFNAME;
-memcpy(rta_data(rta), rogue1, sizeof(rogue1));
-i += 12;
+memcpy(rta_data(rta), ifname, strlen(ifname));
+i += 6 + strlen(ifname);
 nlh->nlmsg_len = i;
 if((write(fd_socket_rt, nltxbuffer, i)) != i) return false;
 while(1)
@@ -2771,11 +2870,164 @@ if((fd_fakeclock = open("/home/.hcxftc", O_WRONLY | O_TRUNC | O_CREAT, 0644)) > 
 return;
 }
 /*===========================================================================*/
-static bool init_interface_rogue1(u32 phyidx)
+static bool showinterfacelist(void)
 {
 static size_t ifc;
 static size_t c;
 static interface_t *interfacelist; 
+
+if(open_socket_nl() == false) return false;
+if(open_socket_rt() == false) return false;
+if(nl_get_familyid() == false) return false;
+if(nl_get_protocol_features() != 1) return false;
+if((interfacelist = (interface_t*)calloc(INTERFACE_MAX, INTERFACE_SIZE)) == NULL) return false;
+if((ifc = nl_get_interfacelist(interfacelist)) == 0)
+	{
+	free(interfacelist);
+	return false;
+	}
+fprintf(stdout,"\n");
+qsort(interfacelist, ifc, INTERFACE_SIZE, sort_interface_by_phyidx);
+for(c = 0; c < ifc; c++) fprintf(stdout, "%4d %4d %.*s\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (int)(interfacelist + c)->ifnamlen, (interfacelist + c)->ifnam);
+fprintf(stdout,"\n");
+free(interfacelist);
+return true;
+}
+/*===========================================================================*/
+static bool use_phyidx(u32 phyidx, bool amflag)
+{
+static size_t ifc;
+static size_t c;
+static interface_t *interfacelist; 
+
+if(open_socket_nl() == false) return false;
+if(open_socket_rt() == false) return false;
+if(nl_get_familyid() == false) return false;
+if(nl_set_reregdomain() == false) return false;
+if(nl_get_protocol_features() != 1) return false;
+if((interfacelist = (interface_t*)calloc(INTERFACE_MAX, INTERFACE_SIZE)) == NULL) return false;
+if((ifc = nl_get_interfacelist(interfacelist)) == 0)
+	{
+	free(interfacelist);
+	return false;
+	}
+for(c = 0; c < ifc; c++)
+	{
+	if((interfacelist + c)->wiphy == phyidx)
+		{
+		interfaceakt.ifindex = (interfacelist + c)->ifindex;
+		interfaceakt.wiphy = (interfacelist + c)->wiphy;
+		memcpy(interfaceakt.vimac, (interfacelist + c)->vimac, ETH_ALEN);
+		memcpy(interfaceakt.ifnam, (interfacelist + c)->ifnam, (interfacelist + c)->ifnamlen);
+		if((interfacelist + c)->modeakt != MODE_MONITOR)
+			{
+			if(rt_set_interface_updown(IFF_DOWN) == false)
+				{
+				free(interfacelist);
+				return false;
+				}
+			if(nl_set_monitormode(amflag) == false)
+				{
+				free(interfacelist);
+				return false;
+				}
+			if(rt_set_interface_updown(IFF_UP) == false)
+				{
+				free(interfacelist);
+				return false;
+				}
+			}
+		for(c = 0; c < INTERFACE_MAX; c++) memset((interfacelist + c), 0, INTERFACE_SIZE);
+		if(rt_get_interface(interfacelist, interfaceakt.ifnam) == false)
+			{
+			free(interfacelist);
+			return false;
+			}
+		if(interfacelist->flags != IFF_UP)
+			{
+			free(interfacelist);
+			return false;
+			}
+		memcpy(interfaceakt.hwmac, interfacelist->hwmac, ETH_ALEN);
+		free(interfacelist);
+		fprintf(stdout, "using phy: %u ifindex: %u ifname: %s\n", interfaceakt.wiphy, interfaceakt.ifindex, interfaceakt.ifnam);
+		return true;
+		}
+	}
+if(interfacelist != NULL) free(interfacelist);
+return false;
+}
+/*===========================================================================*/
+static bool use_ifidx(u32 ifidx, bool amflag)
+{
+static size_t ifc;
+static size_t c;
+static interface_t *interfacelist; 
+
+if(open_socket_nl() == false) return false;
+if(open_socket_rt() == false) return false;
+if(nl_get_familyid() == false) return false;
+if(nl_set_reregdomain() == false) return false;
+if(nl_get_protocol_features() != 1) return false;
+if((interfacelist = (interface_t*)calloc(INTERFACE_MAX, INTERFACE_SIZE)) == NULL) return false;
+if((ifc = nl_get_interfacelist(interfacelist)) == 0)
+	{
+	free(interfacelist);
+	return false;
+	}
+for(c = 0; c < ifc; c++)
+	{
+	if((interfacelist + c)->ifindex == ifidx)
+		{
+		interfaceakt.ifindex = (interfacelist + c)->ifindex;
+		interfaceakt.wiphy = (interfacelist + c)->wiphy;
+		memcpy(interfaceakt.vimac, (interfacelist + c)->vimac, ETH_ALEN);
+		memcpy(interfaceakt.ifnam, (interfacelist + c)->ifnam, (interfacelist + c)->ifnamlen);
+		if((interfacelist + c)->modeakt != MODE_MONITOR)
+			{
+			if(rt_set_interface_updown(IFF_DOWN) == false)
+				{
+				free(interfacelist);
+				return false;
+				}
+			if(nl_set_monitormode(amflag) == false)
+				{
+				free(interfacelist);
+				return false;
+				}
+			if(rt_set_interface_updown(IFF_UP) == false)
+				{
+				free(interfacelist);
+				return false;
+				}
+			}
+		for(c = 0; c < INTERFACE_MAX; c++) memset((interfacelist + c), 0, INTERFACE_SIZE);
+		if(rt_get_interface(interfacelist, interfaceakt.ifnam) == false)
+			{
+			free(interfacelist);
+			return false;
+			}
+		if(interfacelist->flags != IFF_UP)
+			{
+			free(interfacelist);
+			return false;
+			}
+		memcpy(interfaceakt.hwmac, interfacelist->hwmac, ETH_ALEN);
+		free(interfacelist);
+		fprintf(stdout, "using phy: %u ifindex: %u ifname: %s\n", interfaceakt.wiphy, interfaceakt.ifindex, interfaceakt.ifnam);
+		return true;
+		}
+	}
+if(interfacelist != NULL) free(interfacelist);
+return false;
+}
+/*===========================================================================*/
+static bool init_interface_rogue1(void)
+{
+static size_t ifc;
+static size_t c;
+static interface_t *interfacelist; 
+static char *rogue1 = "rogue1";
 
 if(open_socket_nl() == false) return false;
 if(open_socket_rt() == false) return false;
@@ -2802,14 +3054,7 @@ if((ifc = nl_get_wiphylist(interfacelist)) == 0)
 	return false;
 	}
 qsort(interfacelist, ifc, INTERFACE_SIZE, sort_interface_by_mode);
-if(phyidx != 0xffffffff)
-	{
-	if(nl_add_interface_rogue1(phyidx) == false) return false;
-	}
-else
-	{
-	if(nl_add_interface_rogue1((interfacelist)->wiphy) == false) return false;
-	}
+if(nl_add_interface((interfacelist)->wiphy, rogue1) == false) return false;
 for(c = 0; c < INTERFACE_MAX; c++) memset((interfacelist + c), 0, INTERFACE_SIZE);
 if((ifc = nl_get_interfacelist(interfacelist)) == 0)
 	{
@@ -2822,20 +3067,20 @@ if(interfacelist->modeakt != MODE_MONITOR)
 	return false;
 	}
 interfaceakt.ifindex = interfacelist->ifindex;
-interfaceakt.wiphy = (interfacelist)->wiphy;
-memcpy(interfaceakt.vimac, (interfacelist)->vimac, ETH_ALEN);
-memcpy(interfaceakt.ifnam, rogue1, sizeof(rogue1));
+interfaceakt.wiphy = interfacelist->wiphy;
+memcpy(interfaceakt.vimac, interfacelist->vimac, ETH_ALEN);
+memcpy(interfaceakt.ifnam, rogue1, strlen(rogue1));
 if(rt_set_interfacemac() == false)
 	{
 	free(interfacelist);
 	return false;
 	}
-if(rt_set_interface_up() == false)
+if(rt_set_interface_updown(IFF_UP) == false)
 	{
 	free(interfacelist);
 	return false;
 	}
-if(rt_get_interface_rogue1(interfacelist) == false)
+if(rt_get_interface(interfacelist, rogue1) == false)
 	{
 	free(interfacelist);
 	return false;
@@ -2845,9 +3090,9 @@ if(interfacelist->flags != IFF_UP)
 	free(interfacelist);
 	return false;
 	}
-memcpy(interfaceakt.hwmac, (interfacelist)->hwmac, ETH_ALEN);
+memcpy(interfaceakt.hwmac, interfacelist->hwmac, ETH_ALEN);
 if(interfacelist != NULL) free(interfacelist);
-fprintf(stdout, "using    phy: %2u ifindex: %2u ifname: %s\n", interfaceakt.wiphy, interfaceakt.ifindex, interfaceakt.ifnam);
+fprintf(stdout, "using phy: %u ifindex: %u ifname: %s\n", interfaceakt.wiphy, interfaceakt.ifindex, interfaceakt.ifnam);
 return true;
 }
 /*===========================================================================*/
@@ -2965,6 +3210,12 @@ macclrg[2] = ouiclrg & 0xff;
 macclrg[1] = (ouiclrg >> 8) & 0xff;
 macclrg[0] = (ouiclrg >> 16) & 0xff;
 memcpy(&tx_proberequest[22], macclrg, ETH_ALEN);
+macclsaerg[5] = (nicclrg + 1) & 0xff;
+macclsaerg[4] = (nicclrg >> 8) & 0xff;
+macclsaerg[3] = (nicclrg >> 16) & 0xff;
+macclsaerg[2] = ouiclrg & 0xff;
+macclsaerg[1] = (ouiclrg >> 8) & 0xff;
+macclsaerg[0] = (ouiclrg >> 16) & 0xff;
 
 ouiaprg = (vendoraprg[rand() % ((VENDORAPRG_SIZE / sizeof(int)))]) &0xffffff;
 nicaprg = rand() & 0xffffff;
@@ -2989,6 +3240,8 @@ for(i = 0; i < 32; i++)
 memcpy(&tx_eapolm1_wpa1[EAPOLM1_OFFSET + 61], anoncerg, 32);
 memcpy(&tx_eapolm1_wpa2[EAPOLM1_OFFSET + 61], anoncerg, 32);
 memcpy(&tx_eapolm1_wpa2v3[EAPOLM1_OFFSET + 61], anoncerg, 32);
+
+for(i = 0; i < AUTHENTICATION_SAE_RND_BYTE_SIZE; i++) tx_authenticationsaerequest[AUTHENTICATION_SAE_RND_BYTE_POS + i] = rand() % 0xff;
 
 if((frequencylist = (frequencylist_t*)calloc(FREQUENCYLIST_MAX, FREQUENCYLIST_SIZE)) == NULL) return false;
 
@@ -3108,7 +3361,11 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"most common options:\n"
 	"--------------------\n"
 	"-p <phy index> : use this physical interface\n"
+	"-i <if index>  : use this monitor interface"
 	"-b <file>      : input Berkeley Packet Filter (BPF) code file in tcpdump decimal numbers format\n"
+	"-m <phy index> : set monitor mode\n"
+	"-M <if index>  : set monitor mode\n"
+	"-A             : set monitor mode active\n"
 	"-s <seconds>   : stay time on channel in seconds\n"
 	"-t <minutes>   : TOT time in minutes\n"
 	"-T <event>     : exit on TOT\n"
@@ -3132,6 +3389,9 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"-d             : daemonize\n"
 	"                  to terminate %s send SIGTERM to its PID\n"
 	"                  or press push button (modified Raspberry Pi)\n"
+	"-m <phy index> : set monitor mode\n"
+	"-M <if index>  : set monitor mode\n"
+	"-L             : show interface list\n"
 	"-h             : show help\n"
 	"-v             : show version\n"
 	"\n",
@@ -3162,9 +3422,18 @@ static int auswahl = -1;
 static int index = 0;
 
 static struct timespec slp = { 0 }; 
-static u32 phyidx = 0xffffffff;
+static u32 phyidx = 0;
+static u32 ifidx = 0;
 
-static bool daemon = false;
+static bool daemonflag = false;
+static bool showiflistflag = false;
+static bool rogue1flag = true;
+static bool phyidxflag = false;
+static bool ifidxflag = false;
+static bool phyidxmonflag = false;
+static bool ifidxmonflag = false;
+static bool activemonitormodeflag = false;
+
 static bool rpi = false;
 static char *bpfname = NULL;
 static char *scanlist = NULL;
@@ -3174,7 +3443,7 @@ static char *exiterror = NULL;
 static char *exitiniterror = NULL;
 static char *essidlistname = NULL;
 
-static const char *short_options = "p:b:s:t:T:w:W:E:I:l:f:e:DSdhv";
+static const char *short_options = "p:i:b:s:t:T:w:W:E:I:l:f:e:m:M:ADSdLhv";
 static const struct option long_options[] =
 {
 	{"version",			no_argument,		NULL,	HCX_VERSION},
@@ -3189,6 +3458,18 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 		{
 		case HCX_PHY_IDX:
 		phyidx = strtol(optarg, NULL, 10);
+		phyidxflag = true;
+		rogue1flag = false;
+		break;
+
+		case HCX_IF_IDX:
+		ifidx = strtol(optarg, NULL, 10);
+		ifidxflag = true;
+		rogue1flag = false;
+		break;
+
+		case HCX_ACTIVE_MONITOR:
+		activemonitormodeflag = true;
 		break;
 
 		case HCX_BPF:
@@ -3248,7 +3529,21 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 		break;
 
 		case HCX_DAEMON:
-		daemon = true;
+		daemonflag = true;
+		break;
+
+		case HCX_SET_PHY_MON:
+		phyidx = strtol(optarg, NULL, 10);
+		phyidxmonflag = true;
+		break;
+
+		case HCX_SET_IF_MON:
+		ifidx = strtol(optarg, NULL, 10);
+		ifidxmonflag = true;
+		break;
+
+		case HCX_IF_LIST:
+		showiflistflag = true;
 		break;
 
 		case HCX_HELP:
@@ -3267,12 +3562,48 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 		usageerror(basename(argv[0]));
 		}
 	}
+if(showiflistflag == true)
+	{
+	if(showinterfacelist() == false)
+		{
+		fprintf(stdout, "failed to get interface list\n");
+		goto byebye;
+		}
+	if(fd_socket_nl != 0) close(fd_socket_nl);
+	if(fd_socket_rt != 0) close(fd_socket_rt);
+	exit(EXIT_SUCCESS);
+	}
 if((uid = getuid()) != 0)
 	{
 	fprintf(stdout, "%s must be run as root\n", basename(argv[0]));
 	return EXIT_FAILURE;
 	}
-
+if(phyidxmonflag == true)
+	{
+	pid = getpid();
+	if(use_phyidx(phyidx, activemonitormodeflag) == false)
+		{
+		fprintf(stdout, "initialization of Interface failed\n");
+		eventflag |= EVENT_INIT_ERROR;
+		goto byebye;
+		}
+	if(fd_socket_nl != 0) close(fd_socket_nl);
+	if(fd_socket_rt != 0) close(fd_socket_rt);
+	exit(EXIT_SUCCESS);
+	}
+if(ifidxmonflag == true)
+	{
+	pid = getpid();
+	if(use_ifidx(ifidx, activemonitormodeflag) == false)
+		{
+		fprintf(stdout, "initialization of Interface failed\n");
+		eventflag |= EVENT_INIT_ERROR;
+		goto byebye;
+		}
+	if(fd_socket_nl != 0) close(fd_socket_nl);
+	if(fd_socket_rt != 0) close(fd_socket_rt);
+	exit(EXIT_SUCCESS);
+	}
 if((rpi = init_rpi()) == true)
 	{
 	set_ftc();
@@ -3290,7 +3621,7 @@ if((rpi = init_rpi()) == true)
 	}
 else fprintf(stdout, "Raspberry Pi not detected\n");
 
-if(daemon == true)
+if(daemonflag == true)
 	{
 	if((pid = fork()) < 0)
 		{
@@ -3354,12 +3685,37 @@ if(nanosleep(&slp, NULL) == -1)
 	eventflag |= EVENT_INIT_ERROR;
 	goto byebye;
 	}
-if(init_interface_rogue1(phyidx) == false)
+
+if(rogue1flag == true)
 	{
-	fprintf(stdout, "initialization of Interface failed\n");
-	eventflag |= EVENT_INIT_ERROR;
-	goto byebye;
+	if(init_interface_rogue1() == false)
+		{
+		fprintf(stdout, "initialization of Interface failed\n");
+		eventflag |= EVENT_INIT_ERROR;
+		goto byebye;
+		}
 	}
+
+if(phyidxflag == true)
+	{
+	if(use_phyidx(phyidx, activemonitormodeflag) == false)
+		{
+		fprintf(stdout, "initialization of Interface failed\n");
+		eventflag |= EVENT_INIT_ERROR;
+		goto byebye;
+		}
+	}
+
+if(ifidxflag == true)
+	{
+	if(use_ifidx(ifidx, activemonitormodeflag) == false)
+		{
+		fprintf(stdout, "initialization of Interface failed\n");
+		eventflag |= EVENT_INIT_ERROR;
+		goto byebye;
+		}
+	}
+
 fprintf(stdout, "init interface done\n");
 if(init_raw_sockets(bpfname) == false)
 	{

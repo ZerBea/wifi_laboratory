@@ -1,5 +1,10 @@
 /*===========================================================================*/
 #define HCX_PHY_IDX		'p'
+#define HCX_IF_IDX		'i'
+#define HCX_IF_LIST		'L'
+#define HCX_SET_PHY_MON		'm'
+#define HCX_SET_IF_MON		'M'
+#define HCX_ACTIVE_MONITOR	'A'
 #define HCX_BPF			'b'
 #define HCX_STAY_TIME		's'
 #define HCX_TOT			't'
@@ -88,6 +93,7 @@
 #define MOD_INTERVAL9		9
 #define MOD_INTERVAL10		10
 
+#define IFF_DOWN		0
 /*===========================================================================*/
 #define ENTRIES(entries) (int)(sizeof(entries) / sizeof(*entries))
 /*===========================================================================*/
@@ -102,7 +108,7 @@ typedef struct
  size_t		wiphynamelen;
  u8		wiphyname[NL80211_WIPHY_NAME_MAXLEN];
  size_t		ifnamlen;
- u8		ifnam[IFNAMSIZ];
+ char		ifnam[IFNAMSIZ];
 #define MODE_MONITOR	0x01
 #define MODE_ACTIVE	0x02
  u8		mode;
@@ -120,6 +126,16 @@ if(ia->mode < ib->mode) return 1;
 else if(ia->mode > ib->mode) return -1;
 if(ia->wiphy < ib->wiphy) return 1;
 else if(ia->wiphy > ib->wiphy) return -1;
+return 0;
+}
+/*---------------------------------------------------------------------------*/
+static inline __attribute__((always_inline)) int sort_interface_by_phyidx(const void *a, const void *b)
+{
+const interface_t *ia = (const interface_t *)a;
+const interface_t *ib = (const interface_t *)b;
+
+if(ia->wiphy > ib->wiphy) return 1;
+else if(ia->wiphy < ib->wiphy) return -1;
 return 0;
 }
 /*===========================================================================*/
