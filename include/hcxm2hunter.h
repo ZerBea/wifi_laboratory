@@ -94,6 +94,9 @@
 #define MOD_INTERVAL10		10
 
 #define IFF_DOWN		0
+#define DRIVER_FORMAT		128
+#define DRIVER_LINK		128
+
 /*===========================================================================*/
 #define ENTRIES(entries) (int)(sizeof(entries) / sizeof(*entries))
 /*===========================================================================*/

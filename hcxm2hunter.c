@@ -2874,7 +2874,11 @@ static bool showinterfacelist(void)
 {
 static size_t ifc;
 static size_t c;
+static size_t dnlen;
 static interface_t *interfacelist; 
+static char *drivername = NULL;
+static char driverfmt[DRIVER_FORMAT] = { 0 };
+static char driverlink[DRIVER_LINK] = { 0 };
 
 if(open_socket_nl() == false) return false;
 if(open_socket_rt() == false) return false;
@@ -2888,7 +2892,14 @@ if((ifc = nl_get_interfacelist(interfacelist)) == 0)
 	}
 fprintf(stdout,"\n");
 qsort(interfacelist, ifc, INTERFACE_SIZE, sort_interface_by_phyidx);
-for(c = 0; c < ifc; c++) fprintf(stdout, "%4d %4d %4d %.*s\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype, (int)(interfacelist + c)->ifnamlen, (interfacelist + c)->ifnam);
+for(c = 0; c < ifc; c++)
+	{
+	snprintf(driverfmt, DRIVER_FORMAT, "/sys/class/ieee80211/phy%d/device/driver", (interfacelist + c)->wiphy);
+	memset(driverlink, 0, DRIVER_LINK);
+	if((dnlen = readlink(driverfmt, driverlink, DRIVER_LINK)) > 0) drivername = basename(driverlink);
+	if((interfacelist + c)->ifnamlen > 0) fprintf(stdout, "%4d\t%4d\t%4d\t%.*s (%s)\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype, (int)(interfacelist + c)->ifnamlen, (interfacelist + c)->ifnam, drivername);
+	else  fprintf(stdout, "%4d\t%4d\t%4d\tunnamed (%s)\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype, drivername);
+	}
 fprintf(stdout,"\n");
 free(interfacelist);
 return true;
