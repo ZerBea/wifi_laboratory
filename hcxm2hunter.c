@@ -2888,7 +2888,7 @@ if((ifc = nl_get_interfacelist(interfacelist)) == 0)
 	}
 fprintf(stdout,"\n");
 qsort(interfacelist, ifc, INTERFACE_SIZE, sort_interface_by_phyidx);
-for(c = 0; c < ifc; c++) fprintf(stdout, "%4d %4d %.*s\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (int)(interfacelist + c)->ifnamlen, (interfacelist + c)->ifnam);
+for(c = 0; c < ifc; c++) fprintf(stdout, "%4d %4d %4d %.*s\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype, (int)(interfacelist + c)->ifnamlen, (interfacelist + c)->ifnam);
 fprintf(stdout,"\n");
 free(interfacelist);
 return true;
@@ -3392,6 +3392,7 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"-m <phy index> : set monitor mode\n"
 	"-M <if index>  : set monitor mode\n"
 	"-L             : show interface list\n"
+	"                  PHYINDEX IFINDEX IFTYPE IFNAME\n" 
 	"-h             : show help\n"
 	"-v             : show version\n"
 	"\n",
