@@ -2897,8 +2897,13 @@ for(c = 0; c < ifc; c++)
 	snprintf(driverfmt, DRIVER_FORMAT, "/sys/class/ieee80211/phy%d/device/driver", (interfacelist + c)->wiphy);
 	memset(driverlink, 0, DRIVER_LINK);
 	if((dnlen = readlink(driverfmt, driverlink, DRIVER_LINK)) > 0) drivername = basename(driverlink);
-	if((interfacelist + c)->ifnamlen > 0) fprintf(stdout, "%4d\t%4d\t%4d\t%.*s (%s)\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype, (int)(interfacelist + c)->ifnamlen, (interfacelist + c)->ifnam, drivername);
-	else  fprintf(stdout, "%4d\t%4d\t%4d\tunnamed (%s)\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype, drivername);
+	if((interfacelist + c)->ifnamlen > 0) fprintf(stdout, "%4d\t%4d\t%4d\t%02x%02x%02x%02x%02x%02x\t%.*s (%s)\n",
+				(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype,
+				(interfacelist + c)->vimac[0], (interfacelist + c)->vimac[1], (interfacelist + c)->vimac[2], (interfacelist + c)->vimac[3], (interfacelist + c)->vimac[4], (interfacelist + c)->vimac[5],
+				(int)(interfacelist + c)->ifnamlen, (interfacelist + c)->ifnam, drivername);
+	else  fprintf(stdout, "%4d\t%4d\t%4d\t%02x%02x%02x%02x%02x%02x\tunnamed (%s)\n",(interfacelist + c)->wiphy, (interfacelist + c)->ifindex, (interfacelist + c)->iftype,
+				(interfacelist + c)->vimac[0], (interfacelist + c)->vimac[1], (interfacelist + c)->vimac[2], (interfacelist + c)->vimac[3], (interfacelist + c)->vimac[4], (interfacelist + c)->vimac[5],
+				drivername);
 	}
 fprintf(stdout,"\n");
 free(interfacelist);
@@ -3403,7 +3408,7 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"-m <phy index> : set monitor mode\n"
 	"-M <if index>  : set monitor mode\n"
 	"-L             : show interface list\n"
-	"                  PHYINDEX IFINDEX IFTYPE IFNAME\n" 
+	"                  PHYINDEX IFINDEX IFTYPE VIFMAC IFNAME\n" 
 	"                   IFTYPE:\n"
 	"                    0 = UNSPECIFIED\n"
 	"                    1 = ADHOC\n"
