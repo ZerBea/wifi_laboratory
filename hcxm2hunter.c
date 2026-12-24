@@ -3378,6 +3378,7 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"--------------------\n"
 	"-p <phy index> : use this physical interface\n"
 	"-i <if index>  : use this monitor interface"
+	"-n <if name>   : use this monitor interface"
 	"-b <file>      : input Berkeley Packet Filter (BPF) code file in tcpdump decimal numbers format\n"
 	"-m <phy index> : set monitor mode\n"
 	"-M <if index>  : set monitor mode\n"
@@ -3469,7 +3470,7 @@ static char *exiterror = NULL;
 static char *exitiniterror = NULL;
 static char *essidlistname = NULL;
 
-static const char *short_options = "p:i:b:s:t:T:w:W:E:I:l:f:e:m:M:ADSdLhv";
+static const char *short_options = "p:i:n:N:b:s:t:T:w:W:E:I:l:f:e:m:M:ADSdLhv";
 static const struct option long_options[] =
 {
 	{"version",			no_argument,		NULL,	HCX_VERSION},
@@ -3490,6 +3491,16 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 
 		case HCX_IF_IDX:
 		ifidx = strtol(optarg, NULL, 10);
+		ifidxflag = true;
+		rogue1flag = false;
+		break;
+
+		case HCX_IF_NAME:
+		if((ifidx = if_nametoindex(optarg)) == 0)
+			{
+			fprintf(stdout, "failed to get ifindex\n");
+			exit(EXIT_FAILURE);
+			}
 		ifidxflag = true;
 		rogue1flag = false;
 		break;
@@ -3565,6 +3576,15 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 
 		case HCX_SET_IF_MON:
 		ifidx = strtol(optarg, NULL, 10);
+		ifidxmonflag = true;
+		break;
+
+		case HCX_SET_IF_NAME_MON:
+		if((ifidx = if_nametoindex(optarg)) == 0)
+			{
+			fprintf(stdout, "failed to get interface index\n");
+			exit(EXIT_FAILURE);
+			}
 		ifidxmonflag = true;
 		break;
 

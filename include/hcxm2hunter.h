@@ -4,6 +4,8 @@
 #define HCX_IF_LIST		'L'
 #define HCX_SET_PHY_MON		'm'
 #define HCX_SET_IF_MON		'M'
+#define HCX_IF_NAME		'n'
+#define HCX_SET_IF_NAME_MON	'N'
 #define HCX_ACTIVE_MONITOR	'A'
 #define HCX_BPF			'b'
 #define HCX_STAY_TIME		's'
