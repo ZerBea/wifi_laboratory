@@ -1520,6 +1520,7 @@ for(i = 0; i < BSSIDL_MAX - 1; i++)
 			if(((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0) send_deauthentication6(macbc, macfrx->addr3);
 			if(((bssidl + i)->bd->rsninfo & RSN_AKM_PSK) == RSN_AKM_PSK) send_authenticationrequest(macclrg, macfrx->addr3);
 			}
+		(bssidl + i)->bd->status = 0;
 		(bssidl + i)->bd->beaconcount += 1;
 		return;
 		}
@@ -1535,7 +1536,7 @@ for(i = 0; i < BSSIDL_MAX - 1; i++)
 		}
 	if(((bssidl + i)->bd->beaconcount % modinterval) == 1)
 		{
-		if(tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
+		if((tsakt.tv_sec - (bssidl + i)->bd->seccl) < 5) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
 		(bssidl + i)->bd->beaconcount += 1;
 		return;
 		}
@@ -1547,7 +1548,6 @@ for(i = 0; i < BSSIDL_MAX - 1; i++)
 		return;
 		}
 
-
 	if(((bssidl + i)->bd->beaconcount % modinterval) == 3)
 		{
 		if((tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_disassociation8((bssidl + i)->bd->maccl, macfrx->addr3);
@@ -1557,14 +1557,14 @@ for(i = 0; i < BSSIDL_MAX - 1; i++)
 
 	if(((bssidl + i)->bd->beaconcount % modinterval) == 4)
 		{
-		if((tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_disassociation34((bssidl + i)->bd->maccl, macfrx->addr3);
+		if(((tsakt.tv_sec - (bssidl + i)->bd->seccl) < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_disassociation34((bssidl + i)->bd->maccl, macfrx->addr3);
 		(bssidl + i)->bd->beaconcount += 1;
 		return;
 		}
 
 	if(((bssidl + i)->bd->beaconcount % modinterval) == 5)
 		{
-		if((tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_authenticationsaerequest((bssidl + i)->bd->maccl, macfrx->addr3);
+		if((tsakt.tv_sec - (bssidl + i)->bd->seccl) < 5) send_authenticationsaerequest((bssidl + i)->bd->maccl, macfrx->addr3);
 		(bssidl + i)->bd->beaconcount += 1;
 		return;
 		}
@@ -3489,6 +3489,7 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"-f <digit>     : frequency or channel & band\n"
 	"-e <file>      : ESSID list\n"
 	"-D             : disable DEAUTHENTICATION, DISASSOCIATION and AUTHENTICATIONREQUEST\n"
+	"-G <digits>    : wait n BEACON counts before starting a new attack series\n"
 	"-S             : show very limited realtime display\n"
 	"-d             : daemonize\n"
 	"                  to terminate %s send SIGTERM to its PID\n"
@@ -3557,7 +3558,7 @@ static char *exiterror = NULL;
 static char *exitiniterror = NULL;
 static char *essidlistname = NULL;
 
-static const char *short_options = "p:i:n:N:b:s:t:T:w:W:E:I:l:f:e:m:M:ADSdLhv";
+static const char *short_options = "p:i:n:N:b:s:t:T:w:W:E:I:l:f:e:m:G:M:ADSdLhv";
 static const struct option long_options[] =
 {
 	{"version",			no_argument,		NULL,	HCX_VERSION},
@@ -3673,6 +3674,10 @@ while((auswahl = getopt_long(argc, argv, short_options, long_options, &index)) !
 			exit(EXIT_FAILURE);
 			}
 		ifidxmonflag = true;
+		break;
+
+		case HCX_MOD_INTERVAL:
+		modinterval = strtol(optarg, NULL, 10);
 		break;
 
 		case HCX_IF_LIST:

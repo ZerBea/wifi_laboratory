@@ -19,6 +19,7 @@
 #define HCX_FREQUENCY		'f'
 #define HCX_ESSID_LIST		'e'
 #define HCX_DISABLE_DE_AUTH	'D'
+#define HCX_MOD_INTERVAL	'G'
 #define HCX_RDS			'S'
 #define HCX_DAEMON		'd'
 #define HCX_HELP		'h'
