@@ -1442,7 +1442,7 @@ writeepb();
 return;
 }
 /*---------------------------------------------------------------------------*/
-static inline __attribute__((always_inline)) void process80211beacon_proberesponse(void)
+static inline __attribute__((always_inline)) void process80211proberesponse(void)
 {
 static size_t i;
 static ieee80211_beacon_proberesponse_t *beacon;
@@ -1452,72 +1452,158 @@ static u16 beaconlen;
 if(payloadlen < (IEEE80211_BEACON_SIZE + IEEE80211_IETAG_SIZE)) return;
 beaconlen = payloadlen - IEEE80211_BEACON_SIZE;
 beacon = (ieee80211_beacon_proberesponse_t*)payloadptr;
-essidtag = (ieee80211_ietag_t*)beacon->ie;
-if((essidtag->id != TAG_SSID) || (essidtag->len > ESSID_MAX)) return;
 for(i = 0; i < BSSIDL_MAX - 1; i++)
 	{
 	if((bssidl + i)->sec == 0) break;
 	if(memcmp((bssidl + i)->bd->mac, macfrx->addr3, ETH_ALEN) != 0) continue;
+	if(tsakt.tv_sec - (bssidl + i)->sec == 0) return;
 	(bssidl + i)->sec = tsakt.tv_sec;
-	if((essidtag->len != 0) && (essidtag->ie[0] != 0))
+	if((bssidl + i)->bd->proberesponsecount == 0)
 		{
-		if(((bssidl + i)->bd->len != essidtag->len) || (memcmp((bssidl + i)->bd->essid, essidtag->ie, essidtag->len) != 0))
+		(bssidl + i)->bd->rsninfo = get_tags_security_rsn_ap(beaconlen, beacon->ie);
+		essidtag = (ieee80211_ietag_t*)beacon->ie;
+		if((essidtag->id == TAG_SSID) && (essidtag->len > 0) && (essidtag->len < ESSID_MAX) && (essidtag->ie[0] != 0))
 			{
 			(bssidl + i)->bd->len = essidtag->len;
 			memcpy((bssidl + i)->bd->essid, essidtag->ie, essidtag->len);
-			writeepb();
 			}
+		writeepb();
 		}
-	if(deauthflag == false)
-		{
-		if((bssidl + i)->bd->status < STAT_M4)
-			{
-			if((tsakt.tv_sec - (bssidl + i)->bd->seccount) != 0)
-				{
-				if(tsakt.tv_sec - (bssidl + i)->bd->seccl < 5)
-					{
-					if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL0) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
-					if(((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)
-						{
-						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL2) send_deauthentication6((bssidl + i)->bd->maccl, macfrx->addr3);
-						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL4) send_disassociation7((bssidl + i)->bd->maccl, macfrx->addr3);
-						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL8) send_disassociation8((bssidl + i)->bd->maccl, macfrx->addr3);
-						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL10) send_disassociation34((bssidl + i)->bd->maccl, macfrx->addr3);
-						}
-					else
-						{
-						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL2) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
-						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL4) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
-						if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL8) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
-						}
-
-					}
-				else if(((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)
-					{
-					if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL3) send_deauthentication6(macbc, macfrx->addr3);
-					if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL7) send_deauthentication6(macbc, macfrx->addr3);
-					}
-				if((((bssidl + i)->bd->status & STAT_M1) == 0) && (((bssidl + i)->bd->rsninfo & RSN_AKM_PSK) == RSN_AKM_PSK))
-					{
-					if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL5) send_authenticationrequest(macclrg, macfrx->addr3);
-					}
-//				if(((bssidl + i)->bd->seccount % modinterval) == MOD_INTERVAL5) send_authenticationsaerequest(macclsaerg, macfrx->addr3);
-				}
-			(bssidl + i)->bd->seccount = tsakt.tv_sec;
-			}
-		}
-	if(i > BSSIDL_SORT) qsort(bssidl, i + 1, BSSIDL_SIZE, sort_bssidl_by_sec);
+	(bssidl + i)->bd->proberesponsecount += 1;
 	return;
 	}
 (bssidl + i)->sec = tsakt.tv_sec;
 memset((bssidl + i)->bd, 0, BD_SIZE);
 (bssidl + i)->bd->secfirst = tsakt.tv_sec;
-(bssidl + i)->bd->seccount = tsakt.tv_sec;
+(bssidl + i)->bd->proberesponsecount = 1;
+memcpy((bssidl + i)->bd->mac, macfrx->addr3, ETH_ALEN);
+memcpy((bssidl + i)->bd->maccl, macclrg, ETH_ALEN);
+essidtag = (ieee80211_ietag_t*)beacon->ie;
+if((essidtag->id == TAG_SSID) && (essidtag->len > 0) && (essidtag->len < ESSID_MAX) && (essidtag->ie[0] != 0))
+	{
+	(bssidl + i)->bd->len = essidtag->len;
+	memcpy((bssidl + i)->bd->essid, essidtag->ie, essidtag->len);
+	}
+qsort(bssidl, i + 1, BSSIDL_SIZE, sort_bssidl_by_sec);
+writeepb();
+return;
+}
+/*---------------------------------------------------------------------------*/
+static inline __attribute__((always_inline)) void process80211beacon(void)
+{
+static size_t i;
+static ieee80211_beacon_proberesponse_t *beacon;
+static ieee80211_ietag_t * essidtag;
+static u16 beaconlen;
+
+if(payloadlen < (IEEE80211_BEACON_SIZE + IEEE80211_IETAG_SIZE)) return;
+beaconlen = payloadlen - IEEE80211_BEACON_SIZE;
+beacon = (ieee80211_beacon_proberesponse_t*)payloadptr;
+for(i = 0; i < BSSIDL_MAX - 1; i++)
+	{
+	if((bssidl + i)->sec == 0) break;
+	if(memcmp((bssidl + i)->bd->mac, macfrx->addr3, ETH_ALEN) != 0) continue;
+	if(tsakt.tv_sec - (bssidl + i)->sec == 0) return;
+	(bssidl + i)->sec = tsakt.tv_sec;
+	if((bssidl + i)->bd->beaconcount == 0)
+		{
+		(bssidl + i)->bd->rsninfo = get_tags_security_rsn_ap(beaconlen, beacon->ie);
+		essidtag = (ieee80211_ietag_t*)beacon->ie;
+		if((essidtag->id == TAG_SSID) && (essidtag->len > 0) && (essidtag->len < ESSID_MAX) && (essidtag->ie[0] != 0))
+			{
+			(bssidl + i)->bd->len = essidtag->len;
+			memcpy((bssidl + i)->bd->essid, essidtag->ie, essidtag->len);
+			}
+		writeepb();
+		if(deauthflag == false)
+			{
+			if(((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0) send_deauthentication6(macbc, macfrx->addr3);
+			if(((bssidl + i)->bd->rsninfo & RSN_AKM_PSK) == RSN_AKM_PSK) send_authenticationrequest(macclrg, macfrx->addr3);
+			}
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+	if((bssidl + i)->bd->status >= STAT_M4)
+		{
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+	if(deauthflag == true)
+		{
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+	if(((bssidl + i)->bd->beaconcount % modinterval) == 1)
+		{
+		if(tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) send_authenticationrequest((bssidl + i)->bd->maccl, macfrx->addr3);
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+
+	if(((bssidl + i)->bd->beaconcount % modinterval) == 2)
+		{
+		if((tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_disassociation7((bssidl + i)->bd->maccl, macfrx->addr3);
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+
+
+	if(((bssidl + i)->bd->beaconcount % modinterval) == 3)
+		{
+		if((tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_disassociation8((bssidl + i)->bd->maccl, macfrx->addr3);
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+
+	if(((bssidl + i)->bd->beaconcount % modinterval) == 4)
+		{
+		if((tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_disassociation34((bssidl + i)->bd->maccl, macfrx->addr3);
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+
+	if(((bssidl + i)->bd->beaconcount % modinterval) == 5)
+		{
+		if((tsakt.tv_sec - (bssidl + i)->bd->seccl < 5) && (((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0)) send_authenticationsaerequest((bssidl + i)->bd->maccl, macfrx->addr3);
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+
+	if(((bssidl + i)->bd->beaconcount % modinterval) == 6)
+		{
+//		printf("%" PRIu32 " %ld %.*s\n", (bssidl + i)->bd->beaconcount, tsakt.tv_sec, (bssidl + i)->bd->len, (bssidl + i)->bd->essid);
+		if((((bssidl + i)->bd->status & STAT_M1) == 0) && (((bssidl + i)->bd->rsninfo & RSN_AKM_PSK) == RSN_AKM_PSK))
+			{
+			if(((bssidl + i)->bd->beaconcount % modinterval) == 5) send_authenticationrequest(macclrg, macfrx->addr3);
+			}
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+
+	if(((bssidl + i)->bd->beaconcount % modinterval) == 7)
+		{
+		if(((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0) send_deauthentication6(macbc, macfrx->addr3);
+		(bssidl + i)->bd->beaconcount += 1;
+		return;
+		}
+
+	(bssidl + i)->bd->beaconcount += 1;
+	return;
+	}
+(bssidl + i)->sec = tsakt.tv_sec;
+memset((bssidl + i)->bd, 0, BD_SIZE);
+(bssidl + i)->bd->secfirst = tsakt.tv_sec;
+(bssidl + i)->bd->beaconcount = 1;
 (bssidl + i)->bd->rsninfo = get_tags_security_rsn_ap(beaconlen, beacon->ie);
 memcpy((bssidl + i)->bd->mac, macfrx->addr3, ETH_ALEN);
 memcpy((bssidl + i)->bd->maccl, macclrg, ETH_ALEN);
-(bssidl + i)->bd->len = essidtag->len;
-memcpy((bssidl + i)->bd->essid, essidtag->ie, essidtag->len);
+(bssidl + i)->bd->rsninfo = get_tags_security_rsn_ap(beaconlen, beacon->ie);
+essidtag = (ieee80211_ietag_t*)beacon->ie;
+if((essidtag->id == TAG_SSID) && (essidtag->len > 0) && (essidtag->len < ESSID_MAX) && (essidtag->ie[0] != 0))
+	{
+	(bssidl + i)->bd->len = essidtag->len;
+	memcpy((bssidl + i)->bd->essid, essidtag->ie, essidtag->len);
+	}
 if(deauthflag == false)
 	{
 	if(((bssidl + i)->bd->rsninfo & RSN_MFP_MANDATORY) == 0) send_deauthentication6(macbc, macfrx->addr3);
@@ -1555,7 +1641,8 @@ payloadlen = ieee82011len - MAC_SIZE_NORM;
 clock_gettime(CLOCK_REALTIME, &tsakt);
 if(macfrx->type == IEEE80211_FTYPE_MGMT)
 	{
-	if(macfrx->subtype == IEEE80211_STYPE_BEACON) process80211beacon_proberesponse();
+	if(macfrx->subtype == IEEE80211_STYPE_BEACON) process80211beacon();
+	else if(macfrx->subtype == IEEE80211_STYPE_PROBE_RESP) process80211proberesponse();
 	else if(macfrx->subtype == IEEE80211_STYPE_PROBE_REQ) process80211proberequest();
 	else if(macfrx->subtype == IEEE80211_STYPE_AUTH) process80211authentication();
 	else if(macfrx->subtype == IEEE80211_STYPE_ASSOC_REQ) process80211associationrequest();
@@ -1601,7 +1688,7 @@ else if(macfrx->type == IEEE80211_FTYPE_CTL)
 	}
 return;
 }
-/*---------------------------------------------------------------------------*/
+/*===========================================================================*/
 static void *nla_data(const struct nlattr *nla)
 {
 return (u8*)nla + NLA_HDRLEN;
@@ -3377,8 +3464,8 @@ fprintf(stdout, "%s %s  (C) %s ZeroBeat\n"
 	"most common options:\n"
 	"--------------------\n"
 	"-p <phy index> : use this physical interface\n"
-	"-i <if index>  : use this monitor interface"
-	"-n <if name>   : use this monitor interface"
+	"-i <if index>  : use this monitor interface\n"
+	"-n <if name>   : use this monitor interface\n"
 	"-b <file>      : input Berkeley Packet Filter (BPF) code file in tcpdump decimal numbers format\n"
 	"-m <phy index> : set monitor mode\n"
 	"-M <if index>  : set monitor mode\n"

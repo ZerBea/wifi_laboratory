@@ -47,8 +47,11 @@
 #define EVENT_PKT_SEND_ERROR	0x00000200
 #define EVENT_PKT_STORE_ERROR	0x00000400
 
+#define MOD_INTERVAL		50
+
 #define EAPOL_M12TOT		40000000
 #define EAPOL_M23TOT		20000000
+
 
 #define TIMER_HOLD		10
 #define EPOLL_EVENTS_MAX	10
@@ -81,19 +84,6 @@
 #define TIMER5_VNSEC		500000000L
 #define TIMER5_ISEC		0L
 #define TIMER5_INSEC		0L
-
-#define MOD_INTERVAL		15
-#define MOD_INTERVAL0		0
-#define MOD_INTERVAL1		1
-#define MOD_INTERVAL2		2
-#define MOD_INTERVAL3		3
-#define MOD_INTERVAL4		4
-#define MOD_INTERVAL5		5
-#define MOD_INTERVAL6		6
-#define MOD_INTERVAL7		7
-#define MOD_INTERVAL8		8
-#define MOD_INTERVAL9		9
-#define MOD_INTERVAL10		10
 
 #define IFF_DOWN		0
 #define DRIVER_FORMAT		128
@@ -196,8 +186,9 @@ return 0;
 typedef struct
 {
  time_t		secfirst;
- time_t		seccount;
  time_t		seccl;
+ u32		beaconcount;
+ u32		proberesponsecount;
  u16		status;
  u16		rsninfo;
  u8		mac[ETH_ALEN];
